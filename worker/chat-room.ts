@@ -1,0 +1,83 @@
+import { DurableObject } from 'cloudflare:workers'
+import { z } from 'zod'
+
+const incomingSchema = z.object({ text: z.string().trim().min(1).max(2000) })
+
+type Attachment = { name: string }
+
+export class ChatRoom extends DurableObject<Cloudflare.Env> {
+  constructor(ctx: DurableObjectState, env: Cloudflare.Env) {
+    super(ctx, env)
+    ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS messages (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      author TEXT NOT NULL,
+      text TEXT NOT NULL,
+      created_at INTEGER NOT NULL
+    )`)
+  }
+
+  async fetch(request: Request): Promise<Response> {
+    const name = new URL(request.url).searchParams.get('name') ?? 'Anonim'
+    const pair = new WebSocketPair()
+    const [client, server] = [pair[0], pair[1]]
+    this.ctx.acceptWebSocket(server)
+    server.serializeAttachment({ name } satisfies Attachment)
+
+    const history = this.ctx.storage.sql
+      .exec(
+        `SELECT id, author, text, created_at AS createdAt FROM
+           (SELECT * FROM messages ORDER BY id DESC LIMIT 200) ORDER BY id`,
+      )
+      .toArray()
+    server.send(JSON.stringify({ type: 'history', messages: history }))
+    this.broadcast({ type: 'presence', count: this.ctx.getWebSockets().length })
+
+    return new Response(null, { status: 101, webSocket: client })
+  }
+
+  webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer) {
+    if (typeof raw !== 'string') return
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(raw)
+    } catch {
+      return
+    }
+    const result = incomingSchema.safeParse(parsed)
+    if (!result.success) return
+
+    const { name } = ws.deserializeAttachment() as Attachment
+    const createdAt = Date.now()
+    const row = this.ctx.storage.sql
+      .exec<{ id: number }>(
+        'INSERT INTO messages (author, text, created_at) VALUES (?, ?, ?) RETURNING id',
+        name,
+        result.data.text,
+        createdAt,
+      )
+      .one()
+    this.broadcast({
+      type: 'message',
+      message: { id: row.id, author: name, text: result.data.text, createdAt },
+    })
+  }
+
+  webSocketClose(ws: WebSocket, code: number, reason: string) {
+    ws.close(code, reason)
+    this.broadcast({
+      type: 'presence',
+      count: this.ctx.getWebSockets().filter((s) => s !== ws).length,
+    })
+  }
+
+  private broadcast(payload: unknown) {
+    const data = JSON.stringify(payload)
+    for (const ws of this.ctx.getWebSockets()) {
+      try {
+        ws.send(data)
+      } catch {
+        // socket already closing
+      }
+    }
+  }
+}
