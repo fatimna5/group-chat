@@ -11,7 +11,7 @@
     {
       "binding": "DB",
       "database_name": "group-chat",
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "a823ef44-de38-4342-8999-c156f3b33e70",
       "migrations_dir": "drizzle"
     }
   ],
