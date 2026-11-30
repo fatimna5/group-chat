@@ -13,3 +13,10 @@
 3. **Drizzle** untuk migrasi dan koneksi database.
 4. **Cloudflare D1** untuk menyimpan daftar group chat.
 5. **Cloudflare Durable Objects** untuk menyimpan seluruh percakapan setiap group chat.
+
+### installasi
+1. pastikan sudah install `pnpm`.
+2. clone repository.
+3. jalankan `pnpm install`, untuk install dependency.
+4. jalankan `pnpm run db:migrate:local`, untuk inisialisasi database local.
+5. jalankan `pnpm run dev`, untuk dijalankan di local.
